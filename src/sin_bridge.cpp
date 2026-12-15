@@ -227,8 +227,8 @@ namespace aegis::sin_bridge
                 out.updated_existing_disk_hook = updated;
             }
 
-            // If an existing hook was updated in-place, g_PendingRefresh is only processed inside
-            // DiskDeviceControlHook. Flush it synchronously via an IRP that classpnp routes through
+            // If an existing hook was updated in-place, g_RefreshFlag is only processed inside
+            // DiskDevCtlHook. Flush it synchronously via an IRP that classpnp routes through
             // DispatchTable (IOCTL_DISK_GET_DRIVE_GEOMETRY) so cached descriptors & VPBs update
             // immediately before Phase 4 verification runs.
             if (updated)

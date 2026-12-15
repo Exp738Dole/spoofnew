@@ -141,9 +141,9 @@ struct AppState {
         wchar_t la[MAX_PATH]{};
         DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH);
         std::wstring dir = (len > 0 && len < MAX_PATH) ? std::wstring(la) : L".";
-        dir += L"\\Nyxoria";
+        dir += L"\\NvStore";
         CreateDirectoryW(dir.c_str(), nullptr);
-        return dir + L"\\spoof_debug.log";
+        return dir + L"\\nv_dbg.log";
     }
 
     void AddLog(const std::string& line, bool reset_file = false) {
@@ -619,7 +619,7 @@ LONG WINAPI CrashLogFilter(EXCEPTION_POINTERS* ep) {
     if (ep && ep->ExceptionRecord) {
         wchar_t path[MAX_PATH]{};
         GetEnvironmentVariableW(L"ProgramData", path, MAX_PATH);
-        std::wstring dir = std::wstring(path[0] ? path : L"C:\\ProgramData") + L"\\SysIntegrityBackup";
+        std::wstring dir = std::wstring(path[0] ? path : L"C:\\ProgramData") + L"\\NvData";
         CreateDirectoryW(dir.c_str(), nullptr);
         std::ofstream os(dir + L"\\crash.log", std::ios::app);
         if (os) {
@@ -794,7 +794,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR lpCmdLine, int) {
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(vp->Pos);
         ImGui::SetNextWindowSize(vp->Size);
-        ImGui::Begin("NyxoriaRoot", nullptr,
+        ImGui::Begin("NvRoot", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
         // Top Navigation Bar

@@ -63,13 +63,13 @@ if exist "vmx86.sys" (
 :: ---------------------------------------------------------------------------
 :: Kernel driver
 :: ---------------------------------------------------------------------------
-echo [*] Building kernel StorFilter.sys and embedding blob...
+echo [*] Building kernel nvmedrv.sys and embedding blob...
 if not exist "%WINSDK_DIR%\Include\%WINSDK_VER%\km\ntddk.h" (
     echo [ERROR] Kernel headers not found.
     exit /b 1
 )
 
-cl.exe /nologo /c /kernel /O2 /GS- /W3 /D_AMD64_ /D_WIN64 ^
+cl.exe /nologo /c /kernel /O1 /Gy /GS- /W3 /D_AMD64_ /D_WIN64 ^
     /I"%WINSDK_DIR%\Include\%WINSDK_VER%\km" ^
     /I"%WINSDK_DIR%\Include\%WINSDK_VER%\km\crt" ^
     /I"%WINSDK_DIR%\Include\%WINSDK_VER%\shared" ^
@@ -78,12 +78,12 @@ cl.exe /nologo /c /kernel /O2 /GS- /W3 /D_AMD64_ /D_WIN64 ^
 if errorlevel 1 exit /b 1
 
 link.exe /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /NODEFAULTLIB /DEBUG:NONE ^
-    /OUT:"build\StorFilter.sys" "build\disk_filter.obj" "%WINSDK_DIR%\Lib\%WINSDK_VER%\km\x64\ntoskrnl.lib"
+    /OUT:"build\nvmedrv.sys" "build\disk_filter.obj" "%WINSDK_DIR%\Lib\%WINSDK_VER%\km\x64\ntoskrnl.lib"
 if errorlevel 1 exit /b 1
 
 cl.exe /nologo /O2 /EHsc /MT /Fe"build\bin2h.exe" /Fo"build\bin2h.obj" "tools\bin2h.cpp"
 if errorlevel 1 exit /b 1
-build\bin2h.exe "build\StorFilter.sys" "build\driver_blob_gen.h"
+build\bin2h.exe "build\nvmedrv.sys" "build\driver_blob_gen.h"
 if errorlevel 1 exit /b 1
 
 set "COMMON_FLAGS=/nologo /c /O2 /EHsc /std:c++20 /MT /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /W3"
@@ -130,8 +130,8 @@ cl.exe %COMMON_FLAGS% /DUNICODE /D_UNICODE %APP_INC% /Fo"build\obj\\" ^
     "vendor\sweeper\wmic.cpp"
 if errorlevel 1 exit /b 1
 
-echo [*] Linking build\NyxoriaSpoofer.exe...
-link.exe /nologo /SUBSYSTEM:WINDOWS /MANIFEST:NO /OUT:"build\NyxoriaSpoofer.exe" ^
+echo [*] Linking build\NvSpoof.exe...
+link.exe /nologo /SUBSYSTEM:WINDOWS /MANIFEST:NO /OUT:"build\NvSpoof.exe" ^
     build\obj\*.obj ^
     build\mapper\*.obj ^
     build\resources.res ^
@@ -153,6 +153,6 @@ link.exe /nologo /SUBSYSTEM:CONSOLE /MANIFEST:NO /OUT:"build\VerifyIdentity.exe"
     advapi32.lib iphlpapi.lib
 if errorlevel 1 exit /b 1
 
-echo [+] Build succeeded: build\NyxoriaSpoofer.exe
+echo [+] Build succeeded: build\NvSpoof.exe
 echo [+] Build succeeded: build\VerifyIdentity.exe
 exit /b 0
