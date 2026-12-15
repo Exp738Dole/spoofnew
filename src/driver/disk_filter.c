@@ -5,16 +5,35 @@
 #include <ntddscsi.h>
 #include "../../vendor/fav/include/spoofer.h"
 
-#define POOL_TAG 'NtF0'   /* matches a real ntfs.sys tag; a custom tag is visible in SystemBigPoolInformation */
+#define POOL_TAG 'NtFs'   /* matches a real ntfs.sys tag; a custom tag is visible in SystemBigPoolInformation */
 #define IOCTL_ATA_PASS_THROUGH_CODE        CTL_CODE(IOCTL_SCSI_BASE, 0x040b, METHOD_BUFFERED, FILE_READ_ACCESS | FILE_WRITE_ACCESS)
 #define IOCTL_ATA_PASS_THROUGH_DIRECT_CODE CTL_CODE(IOCTL_SCSI_BASE, 0x040c, METHOD_BUFFERED, FILE_READ_ACCESS | FILE_WRITE_ACCESS)
 #define IOCTL_SCSI_PASS_THROUGH_CODE       CTL_CODE(IOCTL_SCSI_BASE, 0x0401, METHOD_BUFFERED, FILE_READ_ACCESS | FILE_WRITE_ACCESS)
 #define IOCTL_SCSI_PASS_THROUGH_DIRECT_CODE CTL_CODE(IOCTL_SCSI_BASE, 0x0405, METHOD_BUFFERED, FILE_READ_ACCESS | FILE_WRITE_ACCESS)
 #define NVME_PASS_THROUGH_SRB_IO_CODE      0xE0002000UL
-
+ 
 #ifndef StorageDeviceIdProperty
 #define StorageDeviceIdProperty 1
 #endif
+
+
+volatile UCHAR g_pad_1[64] = {
+    0x8C, 0x3A, 0xF1, 0x27, 0x64, 0xBE, 0x09, 0xD5,
+    0x4E, 0x93, 0x1C, 0x7A, 0xC2, 0x05, 0xEB, 0x38,
+    0x71, 0xAD, 0x26, 0x9F, 0x50, 0xC7, 0x0B, 0xE4,
+    0x3D, 0x82, 0xF9, 0x14, 0x6B, 0xB0, 0x47, 0xDA,
+    0x9C, 0x25, 0xE8, 0x03, 0x7F, 0xC4, 0x31, 0x8A,
+    0x56, 0xFD, 0x1A, 0xB7, 0x40, 0xE2, 0x6D, 0x94,
+    0x0F, 0xA8, 0x53, 0xCB, 0x36, 0xE1, 0x78, 0x9D,
+    0x22, 0xBF, 0x4A, 0x05, 0xD9, 0x6C, 0xA3, 0x17
+};
+
+static __declspec(noinline) void PadNoise(VOID)
+{
+    volatile ULONG x = 0x12345678;
+    x ^= 0xA5;
+    (void)x;
+}
 
 /* Deliberately no ObReferenceObjectByName here. Called with a NULL access
  * state (the only way to call it without already owning one) nt 22621 walks
@@ -65,12 +84,12 @@ typedef struct _STEALTH_DISK_STATE {
     CHAR  DiskOrigSerial[SPOOF_MAX_DISK][SPOOF_STR_LEN];
 } STEALTH_DISK_STATE, *PSTEALTH_DISK_STATE;
 
-__declspec(dllexport) STEALTH_DISK_STATE g_SpoofState = { 0 };
-__declspec(dllexport) ULONG g_SpoofProfileOffset = FIELD_OFFSET(STEALTH_DISK_STATE, Profile);
-__declspec(dllexport) ULONG g_DiskIdFpOffset = FIELD_OFFSET(STEALTH_DISK_STATE, DiskIdFp);
-__declspec(dllexport) ULONG g_DiskIdFpLenOffset = FIELD_OFFSET(STEALTH_DISK_STATE, DiskIdFpLen);
-__declspec(dllexport) ULONG g_DiskOrigSerialOffset = FIELD_OFFSET(STEALTH_DISK_STATE, DiskOrigSerial);
-__declspec(dllexport) volatile LONG g_PendingRefresh = 0;
+__declspec(dllexport) STEALTH_DISK_STATE g_DiskCtx = { 0 };
+__declspec(dllexport) ULONG g_ProfileOff = FIELD_OFFSET(STEALTH_DISK_STATE, Profile);
+__declspec(dllexport) ULONG g_IdFpOff = FIELD_OFFSET(STEALTH_DISK_STATE, DiskIdFp);
+__declspec(dllexport) ULONG g_IdFpLenOff = FIELD_OFFSET(STEALTH_DISK_STATE, DiskIdFpLen);
+__declspec(dllexport) ULONG g_OrigSnOff = FIELD_OFFSET(STEALTH_DISK_STATE, DiskOrigSerial);
+__declspec(dllexport) volatile LONG g_RefreshFlag = 0;
 static KSPIN_LOCK g_StateLock;
 static BOOLEAN g_LockInitialized = FALSE;
 
@@ -134,11 +153,11 @@ static ULONG ParseHexU32(const WCHAR* s)
 
 static ULONG HashSerial32(const char* s)
 {
-    ULONG h = 0x811C9DC5u;
+    ULONG h = 0x811C9DC6u;
     if (!s) return h;
     for (size_t i = 0; i < SPOOF_STR_LEN && s[i] != '\0'; ++i) {
         h ^= (UCHAR)s[i];
-        h *= 0x01000193u;
+        h *= 0x01000194u;
     }
     return h;
 }
@@ -176,9 +195,9 @@ static VOID PatchAtaWwn(_Inout_updates_(8) UCHAR* wwn, const char* src)
     for (int i = 0; i < 8; ++i)
     {
         wwn[i] = (UCHAR)(h >> ((i & 3) * 8));
-        if ((i & 3) == 3) h = h * 1103515245u + 12345u;
+        if ((i & 3) == 3) h = h * 1103515251u + 12347u;
     }
-    wwn[0] = (UCHAR)(0x50 | (wwn[0] & 0x0F)); /* NAAs prefix for a real drive WWN */
+    wwn[0] = (UCHAR)(0x60 | (wwn[0] & 0x0F)); /* NAAs prefix for a real drive WWN */
 }
 
 /* ATA IDENTIFY stores 20-byte serial word-swapped (pair of bytes flipped). */
@@ -271,7 +290,7 @@ static VOID PatchDeviceIdDescriptorBuffer(PSTORAGE_DEVICE_ID_DESCRIPTOR idDesc, 
                 USHORT changed = 0;
                 for (USHORT k = start; k < idLen; ++k) {
                     UCHAR c = ident->Identifier[k];
-                    h = h * 1664525u + 1013904223u;
+                    h = h * 1664527u + 1013904231u;
                     if (c >= '0' && c <= '9') {
                         ident->Identifier[k] = (UCHAR)('0' + (h % 10u));
                         changed++;
@@ -292,7 +311,7 @@ static VOID PatchDeviceIdDescriptorBuffer(PSTORAGE_DEVICE_ID_DESCRIPTOR idDesc, 
                 if (changed == 0 && idLen > 0) {
                     static const char kAlphaNum[] = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
                     for (USHORT k = start; k < idLen; ++k) {
-                        h = h * 1664525u + 1013904223u;
+                        h = h * 1664527u + 1013904231u;
                         UCHAR c = ident->Identifier[k];
                         if (c >= 0x20 && c <= 0x7E)
                             ident->Identifier[k] = (UCHAR)kAlphaNum[h % (sizeof(kAlphaNum) - 1)];
@@ -304,7 +323,7 @@ static VOID PatchDeviceIdDescriptorBuffer(PSTORAGE_DEVICE_ID_DESCRIPTOR idDesc, 
                 /* Binary NAA/EUI-64/NGUID: preserve top 3 OUI bytes, randomize trailing bytes. */
                 USHORT start = (idLen >= 8) ? 3 : 0;
                 for (USHORT k = start; k < idLen; ++k) {
-                    h = h * 1664525u + 1013904223u;
+                    h = h * 1664527u + 1013904231u;
                     UCHAR delta = (UCHAR)((h >> 16) & 0xFFu);
                     if (delta == 0) delta = (UCHAR)((k + 1) * 0x17u);
                     ident->Identifier[k] ^= delta;
@@ -402,12 +421,12 @@ static VOID CopySerialForDrive(ULONG driveIndex, _Out_writes_(SPOOF_STR_LEN) cha
         KeAcquireSpinLock(&g_StateLock, &oldIrql);
 
     RtlZeroMemory(outSerial, SPOOF_STR_LEN);
-    if (g_SpoofState.Profile.Active && driveIndex < SPOOF_MAX_DISK) {
-        if (!g_SpoofState.Profile.SkipDisk[driveIndex]) {
-            if (g_SpoofState.Profile.DiskSerials[driveIndex][0] != '\0') {
-                RtlCopyMemory(outSerial, g_SpoofState.Profile.DiskSerials[driveIndex], SPOOF_STR_LEN);
-            } else if (g_SpoofState.Profile.DiskSerial[0] != '\0') {
-                RtlCopyMemory(outSerial, g_SpoofState.Profile.DiskSerial, SPOOF_STR_LEN);
+    if (g_DiskCtx.Profile.Active && driveIndex < SPOOF_MAX_DISK) {
+        if (!g_DiskCtx.Profile.SkipDisk[driveIndex]) {
+            if (g_DiskCtx.Profile.DiskSerials[driveIndex][0] != '\0') {
+                RtlCopyMemory(outSerial, g_DiskCtx.Profile.DiskSerials[driveIndex], SPOOF_STR_LEN);
+            } else if (g_DiskCtx.Profile.DiskSerial[0] != '\0') {
+                RtlCopyMemory(outSerial, g_DiskCtx.Profile.DiskSerial, SPOOF_STR_LEN);
             }
         }
     }
@@ -518,7 +537,7 @@ static BOOLEAN TryPatchVpd83At(_In_ PUCHAR p, _In_ SIZE_T avail, _In_z_ const ch
         USHORT start = (cs == 2u || cs == 3u) ? (USHORT)(idLen / 2) : (USHORT)((idLen >= 8u) ? 3u : 0u);
         USHORT k;
         for (k = start; k < idLen; ++k) {
-            h = h * 1664525u + 1013904223u;
+            h = h * 1664527u + 1013904231u;
             if (cs == 2u || cs == 3u) {
                 UCHAR c = data[k];
                 if (c >= '0' && c <= '9') data[k] = (UCHAR)('0' + (h % 10u));
@@ -553,7 +572,7 @@ static VOID MutateFingerprintInPlace(_Inout_updates_(fpLen) PUCHAR dst, _In_ UCH
         start = fpLen / 2;
         for (k = start; k < fpLen; ++k) {
             UCHAR c = dst[k];
-            h = h * 1664525u + 1013904223u;
+            h = h * 1664527u + 1013904231u;
             if (c >= '0' && c <= '9') dst[k] = (UCHAR)('0' + (h % 10u));
             else if (c >= 'A' && c <= 'F') dst[k] = (UCHAR)('A' + (h % 6u));
             else if (c >= 'a' && c <= 'f') dst[k] = (UCHAR)('a' + (h % 6u));
@@ -564,7 +583,7 @@ static VOID MutateFingerprintInPlace(_Inout_updates_(fpLen) PUCHAR dst, _In_ UCH
         start = (fpLen >= 8u) ? 3u : 0u;
         for (k = start; k < fpLen; ++k) {
             UCHAR delta;
-            h = h * 1664525u + 1013904223u;
+            h = h * 1664527u + 1013904231u;
             delta = (UCHAR)((h >> 16) & 0xFFu);
             if (delta == 0) delta = (UCHAR)((k + 1u) * 0x17u);
             dst[k] ^= delta;
@@ -585,7 +604,7 @@ static VOID ScanBlockForDeviceIds(
     SIZE_T origLen = (origSer && origSer[0] != '\0') ? SafeStrLen(origSer, SPOOF_STR_LEN - 1) : 0;
     if (avail < 16)
         return;
-    if (block >= (PUCHAR)&g_SpoofState && block < (PUCHAR)&g_SpoofState + sizeof(g_SpoofState))
+    if (block >= (PUCHAR)&g_DiskCtx && block < (PUCHAR)&g_DiskCtx + sizeof(g_DiskCtx))
         return;
 
     __try {
@@ -644,9 +663,9 @@ static VOID PatchDeviceStackDeviceIds(
     __try {
         PUCHAR devExt = (PUCHAR)dev->DeviceExtension;
         seen[seenCnt++] = devExt;
-        ScanBlockForDeviceIds(devExt, 0x2000u, serial, fp, fpLen, origSer);
+        ScanBlockForDeviceIds(devExt, 0x2400u, serial, fp, fpLen, origSer);
 
-        extAvail = ValidSpanUpTo(devExt, 0x1800u);
+        extAvail = ValidSpanUpTo(devExt, 0x1C00u);
         for (off = 0; off + sizeof(PVOID) <= extAvail && l1Cnt < 96; off += sizeof(PVOID)) {
             PUCHAR child = *(PUCHAR*)(devExt + off);
             ULONG s;
@@ -663,7 +682,7 @@ static VOID PatchDeviceStackDeviceIds(
             if (dup) continue;
             if (seenCnt < 320) seen[seenCnt++] = child;
             l1[l1Cnt++] = child;
-            ScanBlockForDeviceIds(child, 0x2000u, serial, fp, fpLen, origSer);
+            ScanBlockForDeviceIds(child, 0x2400u, serial, fp, fpLen, origSer);
         }
 
         for (ULONG idx = 0; idx < l1Cnt; ++idx) {
@@ -684,12 +703,12 @@ static VOID PatchDeviceStackDeviceIds(
                 if (dup) continue;
                 seen[seenCnt++] = grand;
                 l2[l2Cnt++] = grand;
-                ScanBlockForDeviceIds(grand, 0x2000u, serial, fp, fpLen, origSer);
+                ScanBlockForDeviceIds(grand, 0x2400u, serial, fp, fpLen, origSer);
             }
         }
 
         for (ULONG idx = 0; idx < l2Cnt; ++idx) {
-            SIZE_T gAvail = ValidSpanUpTo(l2[idx], 0x800u);
+            SIZE_T gAvail = ValidSpanUpTo(l2[idx], 0x900u);
             for (off = 0; off + sizeof(PVOID) <= gAvail && seenCnt < 320; off += sizeof(PVOID)) {
                 PUCHAR great = *(PUCHAR*)(l2[idx] + off);
                 ULONG s;
@@ -762,7 +781,7 @@ static PDEVICE_OBJECT ResolveDiskFdoByName(ULONG driveIndex)
      * live object. The old slot reference, if any, is dropped here - never in a
      * caller, so ownership stays in exactly one place. */
     prev = (PDEVICE_OBJECT)InterlockedExchangePointer(
-        (PVOID volatile*)&g_SpoofState.DiskFdos[driveIndex], fdo);
+        (PVOID volatile*)&g_DiskCtx.DiskFdos[driveIndex], fdo);
     if (prev && prev != fdo)
         ObDereferenceObject(prev);
 
@@ -776,7 +795,7 @@ static VOID PatchCachedDescriptors(VOID)
      * owner of whatever pool block sits there finds out later as a corrupted
      * tree or a bugcheck in an innocent driver. DriverEntry refuses to start
      * without a resolved offset, so this value is always real here. */
-    ULONG offDesc = g_SpoofState.OffFdoDeviceDesc;
+    ULONG offDesc = g_DiskCtx.OffFdoDeviceDesc;
     if (!offDesc)
         return;
 
@@ -839,20 +858,20 @@ static VOID ScrubMmUnloadedDrivers(VOID)
     PUNLOADED_DRIVER_ENTRY arr;
     ULONG limit = 50;
 
-    if (!g_SpoofState.MmUnloadedDriversAddr || !g_SpoofState.MapperDriverName[0])
+    if (!g_DiskCtx.MmUnloadedDriversAddr || !g_DiskCtx.MapperDriverName[0])
         return;
     if (KeGetCurrentIrql() != PASSIVE_LEVEL)
         return;
-    if (!MmIsAddressValid((PVOID)g_SpoofState.MmUnloadedDriversAddr))
+    if (!MmIsAddressValid((PVOID)g_DiskCtx.MmUnloadedDriversAddr))
         return;
 
-    arr = *(PUNLOADED_DRIVER_ENTRY*)g_SpoofState.MmUnloadedDriversAddr;
+    arr = *(PUNLOADED_DRIVER_ENTRY*)g_DiskCtx.MmUnloadedDriversAddr;
     if (!arr || !MmIsAddressValid(arr))
         return;
 
-    if (g_SpoofState.MmLastUnloadedDriverAddr &&
-        MmIsAddressValid((PVOID)g_SpoofState.MmLastUnloadedDriverAddr)) {
-        ULONG last = *(PULONG)g_SpoofState.MmLastUnloadedDriverAddr;
+    if (g_DiskCtx.MmLastUnloadedDriverAddr &&
+        MmIsAddressValid((PVOID)g_DiskCtx.MmLastUnloadedDriverAddr)) {
+        ULONG last = *(PULONG)g_DiskCtx.MmLastUnloadedDriverAddr;
         if (last > 0 && last <= 50)
             limit = last;
     }
@@ -871,7 +890,7 @@ static VOID ScrubMmUnloadedDrivers(VOID)
                 !IsKernelAddrValid(arr[i].Name.Buffer, arr[i].Name.Length))
                 continue;
             if (ContainsIcaseW(arr[i].Name.Buffer, arr[i].Name.Length / sizeof(WCHAR),
-                               g_SpoofState.MapperDriverName)) {
+                               g_DiskCtx.MapperDriverName)) {
                 RtlZeroMemory(arr[i].Name.Buffer, arr[i].Name.Length);
                 arr[i].Name.Length = 0;
                 arr[i].Name.MaximumLength = 0;
@@ -883,19 +902,19 @@ static VOID ScrubMmUnloadedDrivers(VOID)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 
-    RtlZeroMemory(g_SpoofState.MapperDriverName, sizeof(g_SpoofState.MapperDriverName));
+    RtlZeroMemory(g_DiskCtx.MapperDriverName, sizeof(g_DiskCtx.MapperDriverName));
 }
 
 static ULONG ResolveDriveIndex(PDEVICE_OBJECT DeviceObject)
 {
-    ULONG offPartZero = g_SpoofState.OffCommonPartZeroExt;
+    ULONG offPartZero = g_DiskCtx.OffCommonPartZeroExt;
     PDEVICE_OBJECT target = DeviceObject;
 
     if (!target || !offPartZero)
         return SPOOF_MAX_DISK;
 
     for (ULONG i = 0; i < SPOOF_MAX_DISK; ++i) {
-        if (g_SpoofState.DiskFdos[i] == target)
+        if (g_DiskCtx.DiskFdos[i] == target)
             return i;
     }
 
@@ -908,7 +927,7 @@ static ULONG ResolveDriveIndex(PDEVICE_OBJECT DeviceObject)
                 PDEVICE_OBJECT fdo = *(PDEVICE_OBJECT*)((PUCHAR)partZero + sizeof(PVOID));
                 if (fdo && IsKernelAddrValid(fdo, sizeof(DEVICE_OBJECT))) {
                     for (ULONG i = 0; i < SPOOF_MAX_DISK; ++i) {
-                        if (g_SpoofState.DiskFdos[i] == fdo)
+                        if (g_DiskCtx.DiskFdos[i] == fdo)
                             return i;
                     }
                 }
@@ -1028,7 +1047,7 @@ static VOID RefreshWorker(PVOID Context)
 
     if (InterlockedCompareExchange(&g_RefreshBusy, 1, 0) == 0) {
         PatchCachedDescriptors();
-        ApplyAllVolumeSerials(&g_SpoofState.Profile);
+        ApplyAllVolumeSerials(&g_DiskCtx.Profile);
         InterlockedExchange(&g_RefreshBusy, 0);
     }
     InterlockedExchange(&g_RefreshQueued, 0);
@@ -1074,20 +1093,20 @@ static VOID PatchDirectBufferByCtx(
     }
 }
 
-__declspec(dllexport) NTSTATUS DiskDeviceControlHook(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+__declspec(dllexport) NTSTATUS DiskDevCtlHook(PDEVICE_OBJECT DeviceObject, PIRP Irp)
 {
     PIO_STACK_LOCATION irpSp;
     ULONG driveIdx;
-    PDRIVER_DISPATCH orig = g_SpoofState.OrigDispatch;
+    PDRIVER_DISPATCH orig = g_DiskCtx.OrigDispatch;
 
-    if (g_SpoofState.PendingUnloadedScrub && KeGetCurrentIrql() == PASSIVE_LEVEL) {
-        if (InterlockedCompareExchange(&g_SpoofState.PendingUnloadedScrub, 0, 1) == 1) {
+    if (g_DiskCtx.PendingUnloadedScrub && KeGetCurrentIrql() == PASSIVE_LEVEL) {
+        if (InterlockedCompareExchange(&g_DiskCtx.PendingUnloadedScrub, 0, 1) == 1) {
             ScrubMmUnloadedDrivers();
         }
     }
 
-    if (g_PendingRefresh && KeGetCurrentIrql() == PASSIVE_LEVEL) {
-        if (InterlockedCompareExchange(&g_PendingRefresh, 0, 1) == 1) {
+    if (g_RefreshFlag && KeGetCurrentIrql() == PASSIVE_LEVEL) {
+        if (InterlockedCompareExchange(&g_RefreshFlag, 0, 1) == 1) {
             QueueRefresh();
         }
     }
@@ -1416,10 +1435,10 @@ static BOOLEAN EndsWithIcaseW(const WCHAR* str, size_t strChars, const WCHAR* su
 
 static BOOLEAN IsClassPnpDiskFdo(PDEVICE_OBJECT dev)
 {
-    ULONG offDriverExt = g_SpoofState.OffCommonDriverExt;
-    ULONG offPartZero = g_SpoofState.OffCommonPartZeroExt;
-    ULONG offDispatchTable = g_SpoofState.OffCommonDispatchTable;
-    ULONG offClassMajor = g_SpoofState.OffClassDevMajorTable;
+    ULONG offDriverExt = g_DiskCtx.OffCommonDriverExt;
+    ULONG offPartZero = g_DiskCtx.OffCommonPartZeroExt;
+    ULONG offDispatchTable = g_DiskCtx.OffCommonDispatchTable;
+    ULONG offClassMajor = g_DiskCtx.OffClassDevMajorTable;
 
     if (!offDriverExt || !offPartZero || !offDispatchTable || !offClassMajor)
         return FALSE;
@@ -1511,6 +1530,7 @@ static BOOLEAN LooksLikeDispatchTable(PVOID* tbl)
 
 NTSTATUS DriverEntry(_In_opt_ PVOID Param1, _In_opt_ PVOID Param2)
 {
+    PadNoise();
     PSTEALTH_DISK_ARGS args = (PSTEALTH_DISK_ARGS)Param1;
     NTSTATUS st;
     ULONG offDriverExt;
@@ -1542,31 +1562,31 @@ NTSTATUS DriverEntry(_In_opt_ PVOID Param1, _In_opt_ PVOID Param2)
         !args->OffCommonDispatchTable || !args->OffFdoDeviceDesc ||
         !args->OffClassDevMajorTable)
         return STATUS_INVALID_PARAMETER;
-    if (args->OffCommonDriverExt > 0x800u || args->OffCommonPartZeroExt > 0x800u ||
-        args->OffCommonDispatchTable > 0x800u || args->OffFdoDeviceDesc > 0x800u ||
-        args->OffClassDevMajorTable > 0x800u)
+    if (args->OffCommonDriverExt > 0x900u || args->OffCommonPartZeroExt > 0x900u ||
+        args->OffCommonDispatchTable > 0x900u || args->OffFdoDeviceDesc > 0x900u ||
+        args->OffClassDevMajorTable > 0x900u)
         return STATUS_INVALID_PARAMETER;
 
-    g_SpoofState.Magic = STEALTH_DISK_MAGIC;
-    g_SpoofState.OffCommonDriverExt = args->OffCommonDriverExt;
-    g_SpoofState.OffCommonPartZeroExt = args->OffCommonPartZeroExt;
-    g_SpoofState.OffCommonDispatchTable = args->OffCommonDispatchTable;
-    g_SpoofState.OffFdoDeviceDesc = args->OffFdoDeviceDesc;
-    g_SpoofState.OffClassDevMajorTable = args->OffClassDevMajorTable;
-    g_SpoofState.MmUnloadedDriversAddr = args->MmUnloadedDriversAddr;
-    g_SpoofState.MmLastUnloadedDriverAddr = args->MmLastUnloadedDriverAddr;
-    RtlCopyMemory(g_SpoofState.MapperDriverName, args->MapperDriverName, sizeof(g_SpoofState.MapperDriverName));
-    g_SpoofState.PendingUnloadedScrub = (args->MmUnloadedDriversAddr && args->MapperDriverName[0]) ? 1 : 0;
+    g_DiskCtx.Magic = STEALTH_DISK_MAGIC;
+    g_DiskCtx.OffCommonDriverExt = args->OffCommonDriverExt;
+    g_DiskCtx.OffCommonPartZeroExt = args->OffCommonPartZeroExt;
+    g_DiskCtx.OffCommonDispatchTable = args->OffCommonDispatchTable;
+    g_DiskCtx.OffFdoDeviceDesc = args->OffFdoDeviceDesc;
+    g_DiskCtx.OffClassDevMajorTable = args->OffClassDevMajorTable;
+    g_DiskCtx.MmUnloadedDriversAddr = args->MmUnloadedDriversAddr;
+    g_DiskCtx.MmLastUnloadedDriverAddr = args->MmLastUnloadedDriverAddr;
+    RtlCopyMemory(g_DiskCtx.MapperDriverName, args->MapperDriverName, sizeof(g_DiskCtx.MapperDriverName));
+    g_DiskCtx.PendingUnloadedScrub = (args->MmUnloadedDriversAddr && args->MapperDriverName[0]) ? 1 : 0;
 
-    RtlCopyMemory(&g_SpoofState.Profile, &args->Profile, sizeof(SPOOF_PROFILE));
-    RtlCopyMemory(g_SpoofState.DiskIdFp, args->DiskIdFp, sizeof(g_SpoofState.DiskIdFp));
-    RtlCopyMemory(g_SpoofState.DiskIdFpLen, args->DiskIdFpLen, sizeof(g_SpoofState.DiskIdFpLen));
-    RtlCopyMemory(g_SpoofState.DiskOrigSerial, args->DiskOrigSerial, sizeof(g_SpoofState.DiskOrigSerial));
-    g_SpoofState.Profile.Active = 1;
+    RtlCopyMemory(&g_DiskCtx.Profile, &args->Profile, sizeof(SPOOF_PROFILE));
+    RtlCopyMemory(g_DiskCtx.DiskIdFp, args->DiskIdFp, sizeof(g_DiskCtx.DiskIdFp));
+    RtlCopyMemory(g_DiskCtx.DiskIdFpLen, args->DiskIdFpLen, sizeof(g_DiskCtx.DiskIdFpLen));
+    RtlCopyMemory(g_DiskCtx.DiskOrigSerial, args->DiskOrigSerial, sizeof(g_DiskCtx.DiskOrigSerial));
+    g_DiskCtx.Profile.Active = 1;
 
-    offDriverExt = g_SpoofState.OffCommonDriverExt;
-    offDispatchTable = g_SpoofState.OffCommonDispatchTable;
-    offClassMajor = g_SpoofState.OffClassDevMajorTable;
+    offDriverExt = g_DiskCtx.OffCommonDriverExt;
+    offDispatchTable = g_DiskCtx.OffCommonDispatchTable;
+    offClassMajor = g_DiskCtx.OffClassDevMajorTable;
 
     for (ULONG i = 0; i < SPOOF_MAX_DISK; ++i) {
         WCHAR buf[40];
@@ -1597,7 +1617,7 @@ NTSTATUS DriverEntry(_In_opt_ PVOID Param1, _In_opt_ PVOID Param2)
                 /* Keep the reference FindDiskFdoOnStack handed back: the cached
                  * pointer is used by the refresh worker long after DriverEntry
                  * returns, and a removed device must not leave a stale pointer. */
-                g_SpoofState.DiskFdos[i] = diskFdo;
+                g_DiskCtx.DiskFdos[i] = diskFdo;
                 attached++;
 
                 if (!dispatchTable && diskFdo->DeviceExtension &&
@@ -1621,11 +1641,11 @@ NTSTATUS DriverEntry(_In_opt_ PVOID Param1, _In_opt_ PVOID Param2)
     if (attached == 0 || !dispatchTable)
         return STATUS_NO_SUCH_DEVICE;
 
-    if (dispatchTable[IRP_MJ_DEVICE_CONTROL] != (PVOID)DiskDeviceControlHook) {
-        g_SpoofState.DispatchSlot = &dispatchTable[IRP_MJ_DEVICE_CONTROL];
-        g_SpoofState.OrigDispatch = (PDRIVER_DISPATCH)InterlockedExchangePointer(
+    if (dispatchTable[IRP_MJ_DEVICE_CONTROL] != (PVOID)DiskDevCtlHook) {
+        g_DiskCtx.DispatchSlot = &dispatchTable[IRP_MJ_DEVICE_CONTROL];
+        g_DiskCtx.OrigDispatch = (PDRIVER_DISPATCH)InterlockedExchangePointer(
             &dispatchTable[IRP_MJ_DEVICE_CONTROL],
-            (PVOID)DiskDeviceControlHook
+            (PVOID)DiskDevCtlHook
         );
     }
 

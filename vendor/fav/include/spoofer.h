@@ -7,11 +7,11 @@
 #include <winioctl.h>
 #endif
 
-#define SPOOFER_DEVICE_NAME  L"\\Device\\StorFilterCtl"
-#define SPOOFER_DOS_NAME     L"\\DosDevices\\StorFilterCtl"
-#define SPOOFER_WIN32_NAME   L"\\\\.\\StorFilterCtl"
-#define SPOOFER_SERVICE_NAME L"StorFilterCtl"
-#define SPOOFER_DEVICE_TYPE  0x8A21
+#define SPOOFER_DEVICE_NAME  L"\\Device\\NvDiskCtl"
+#define SPOOFER_DOS_NAME     L"\\DosDevices\\NvDiskCtl"
+#define SPOOFER_WIN32_NAME   L"\\\\.\\NvDiskCtl"
+#define SPOOFER_SERVICE_NAME L"nvmedrv"
+#define SPOOFER_DEVICE_TYPE  0x8B47
 
 #ifdef _KERNEL_MODE
 #define SPOOFER_IOCTL_T ULONG
@@ -23,7 +23,7 @@
 #define IOCTL_SPOOF_CLEAR  ((SPOOFER_IOCTL_T)CTL_CODE(SPOOFER_DEVICE_TYPE, 0x801, METHOD_BUFFERED, FILE_ANY_ACCESS))
 #define IOCTL_SPOOF_STATE  ((SPOOFER_IOCTL_T)CTL_CODE(SPOOFER_DEVICE_TYPE, 0x802, METHOD_BUFFERED, FILE_ANY_ACCESS))
 
-#define SPOOF_TAG      'FgtS'
+#define SPOOF_TAG      'NvDk'
 #define SPOOF_STR_LEN  64
 #define SPOOF_MAX_DISK 16
 
@@ -62,7 +62,7 @@ typedef struct _SPOOF_PROFILE {
     UCHAR IdentityPad[3];
 } SPOOF_PROFILE, *PSPOOF_PROFILE;
 
-#define STEALTH_DISK_MAGIC 0x5354444B32303236ULL
+#define STEALTH_DISK_MAGIC 0xB7E41D3A9F62C58DULL
 
 typedef struct _STEALTH_DISK_ARGS {
     ULONGLONG Magic;

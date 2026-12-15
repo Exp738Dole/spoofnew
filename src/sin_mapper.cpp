@@ -1085,13 +1085,13 @@ namespace aegis::sin
         if (!impl_->ValidatePe(pe, pe_size, nt))
             return false;
 
-        const uint32_t state_rva = FindPeExportRva(pe, pe_size, nt, "g_SpoofState");
-        const uint32_t hook_rva = FindPeExportRva(pe, pe_size, nt, "DiskDeviceControlHook");
-        const uint32_t prof_off_rva = FindPeExportRva(pe, pe_size, nt, "g_SpoofProfileOffset");
-        const uint32_t fp_off_rva = FindPeExportRva(pe, pe_size, nt, "g_DiskIdFpOffset");
-        const uint32_t fp_len_off_rva = FindPeExportRva(pe, pe_size, nt, "g_DiskIdFpLenOffset");
-        const uint32_t orig_sn_off_rva = FindPeExportRva(pe, pe_size, nt, "g_DiskOrigSerialOffset");
-        const uint32_t refresh_rva = FindPeExportRva(pe, pe_size, nt, "g_PendingRefresh");
+        const uint32_t state_rva = FindPeExportRva(pe, pe_size, nt, "g_DiskCtx");
+        const uint32_t hook_rva = FindPeExportRva(pe, pe_size, nt, "DiskDevCtlHook");
+        const uint32_t prof_off_rva = FindPeExportRva(pe, pe_size, nt, "g_ProfileOff");
+        const uint32_t fp_off_rva = FindPeExportRva(pe, pe_size, nt, "g_IdFpOff");
+        const uint32_t fp_len_off_rva = FindPeExportRva(pe, pe_size, nt, "g_IdFpLenOff");
+        const uint32_t orig_sn_off_rva = FindPeExportRva(pe, pe_size, nt, "g_OrigSnOff");
+        const uint32_t refresh_rva = FindPeExportRva(pe, pe_size, nt, "g_RefreshFlag");
 
         if (state_rva && hook_rva && prof_off_rva && refresh_rva)
         {

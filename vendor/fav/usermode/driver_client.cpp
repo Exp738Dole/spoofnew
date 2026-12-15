@@ -75,13 +75,13 @@ bool InstallDriver(DWORD &code, std::wstring &msg)
 
     std::wstring dir = ExeDirectory();
     std::wstring candidates[] = {
-        dir + L"\\StorFilter.sys",
-        dir + L"\\drivers\\StorFilter.sys",
+        dir + L"\\nvmedrv.sys",
+        dir + L"\\drivers\\nvmedrv.sys",
     };
 
     wchar_t sysDir[MAX_PATH]{};
     GetSystemDirectoryW(sysDir, MAX_PATH);
-    std::wstring dst = std::wstring(sysDir) + L"\\drivers\\StorFilter.sys";
+    std::wstring dst = std::wstring(sysDir) + L"\\drivers\\nvmedrv.sys";
 
     // A loose .sys wins when present; otherwise write out the copy embedded
     // in this exe so the whole tool stays a single file.
@@ -278,7 +278,7 @@ bool RemoveDriverService(void)
 
     wchar_t sysDir[MAX_PATH]{};
     GetSystemDirectoryW(sysDir, MAX_PATH);
-    std::wstring path = std::wstring(sysDir) + L"\\drivers\\StorFilter.sys";
+    std::wstring path = std::wstring(sysDir) + L"\\drivers\\nvmedrv.sys";
     DeleteFileW(path.c_str());
     return true;
 }
@@ -300,7 +300,7 @@ bool CleanupDriverTraces(void)
 
     wchar_t sysDir[MAX_PATH]{};
     GetSystemDirectoryW(sysDir, MAX_PATH);
-    std::wstring path = std::wstring(sysDir) + L"\\drivers\\StorFilter.sys";
+    std::wstring path = std::wstring(sysDir) + L"\\drivers\\nvmedrv.sys";
     if (!DeleteFileW(path.c_str()))
         MoveFileExW(path.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
     return true;

@@ -1761,12 +1761,12 @@ namespace aegis::spoofer
 				if (GetEnvironmentVariableW(L"LOCALAPPDATA", localapp, MAX_PATH))
 				{
 					std::wstring la(localapp);
-					secure_delete_file(la + NYX_OBFW(L"\\NYX\\nyx.log"));
-					secure_delete_file(la + NYX_OBFW(L"\\NYX\\nyx.log.1"));
-					secure_delete_file(la + NYX_OBFW(L"\\NYX\\crash.flag"));
-					secure_delete_file(la + NYX_OBFW(L"\\NYX\\game-crash.flag"));
-					secure_delete_file(la + NYX_OBFW(L"\\Nyxoria\\spoof_baseline.txt"));
-					secure_delete_file(la + NYX_OBFW(L"\\AegisSpoofer\\spoof_baseline.txt"));
+					secure_delete_file(la + NYX_OBFW(L"\\NvStore\\nv.log"));
+					secure_delete_file(la + NYX_OBFW(L"\\NvStore\\nv.log.1"));
+					secure_delete_file(la + NYX_OBFW(L"\\NvStore\\nv_crash.flag"));
+					secure_delete_file(la + NYX_OBFW(L"\\NvStore\\nv_game-crash.flag"));
+					secure_delete_file(la + NYX_OBFW(L"\\NvStore\\nv_baseline.txt"));
+					secure_delete_file(la + NYX_OBFW(L"\\NvStore\\nv_baseline.txt"));
 				}
 			}
 
